@@ -31,7 +31,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # If you installed JUCE somewhere else, change this path.
 
 # Try to find JUCE in common locations
-set(JUCE_PATH "$ENV{HOME}/JUCE")
+# Check for JUCE_PATH environment variable first (for CI builds)
+if(DEFINED ENV{JUCE_PATH})
+    set(JUCE_PATH "$ENV{JUCE_PATH}")
+else()
+    # Default to user's home directory
+    set(JUCE_PATH "$ENV{HOME}/JUCE")
+endif()
 
 # Add JUCE to our project
 add_subdirectory(${JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE)
