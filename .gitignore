@@ -1,0 +1,38 @@
+# Build directories
+build/
+cmake-build-*/
+Builds/
+
+# IDE files
+*.xcodeproj/
+*.xcworkspace/
+.idea/
+*.sln
+*.vcxproj*
+.vscode/
+
+# JUCE generated
+JuceLibraryCode/
+
+# OS files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Compiled binaries (distributed via releases)
+*.vst3
+*.component
+*.dll
+*.so
+*.dylib
+
+# User-specific files
+*.user
+*.suo
+
+# Dependency directories
+node_modules/
+
+# Distribution files (handled via releases)
+dist/
