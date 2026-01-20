@@ -222,6 +222,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout RoomVerbAudioProcessor::crea
         20.0f  // Default: 20Hz (fully open)
     ));
 
+    // ----------------------------------------
+    // WALL IRREGULARITY
+    // ----------------------------------------
+    // Controls how much wall lengths vary from each other
+    // 0 = regular polygon (all walls equal), 1 = highly irregular shape
+    // Creates more realistic, non-uniform room shapes
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"wallIrregularity", 1},
+        "Wall Irregularity",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f),
+        0.0f  // Default: regular polygon
+    ));
+
     // Return all parameters as the layout
     return { params.begin(), params.end() };
 }

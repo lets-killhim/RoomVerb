@@ -192,6 +192,7 @@ public:
     void setCeilingCurvature(float c) { ceilCurvature = c; }
     void setCurveShape(int s) { curveShape = s; }
     void setCurveSkew(float s) { curveSkew = juce::jlimit(-1.0f, 1.0f, s); }
+    void setWallIrregularity(float i) { wallIrregularity = juce::jlimit(0.0f, 1.0f, i); }
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -203,6 +204,7 @@ private:
     float roomWidth = 10.0f, roomDepth = 10.0f, roomHeight = 4.0f;
     int numWalls = 4;
     float wallCurvature = 0.0f, ceilCurvature = 0.0f, curveSkew = 0.0f;
+    float wallIrregularity = 0.0f;
     int curveShape = 0;
     float rotationAngle = 0.0f, tiltAngle = -0.5f;
     bool isDragging = false;
@@ -264,18 +266,18 @@ private:
     juce::Slider preampSlider, roomWidthSlider, roomDepthSlider, roomHeightSlider;
     juce::Slider numWallsSlider, wallCurvatureSlider, ceilingCurvatureSlider;
     juce::Slider curveSkewSlider, decaySlider, dryWetSlider;
-    juce::Slider postampSlider, highCutSlider, lowCutSlider;
+    juce::Slider postampSlider, highCutSlider, lowCutSlider, wallIrregularitySlider;
     juce::ComboBox wallMaterialCombo, curveShapeCombo;
 
     juce::Label preampLabel, roomWidthLabel, roomDepthLabel, roomHeightLabel;
     juce::Label numWallsLabel, wallCurvatureLabel, ceilingCurvatureLabel;
     juce::Label wallMaterialLabel, curveShapeLabel, curveSkewLabel, decayLabel, dryWetLabel;
-    juce::Label postampLabel, highCutLabel, lowCutLabel;
+    juce::Label postampLabel, highCutLabel, lowCutLabel, wallIrregularityLabel;
 
     juce::Label preampValue, roomWidthValue, roomDepthValue, roomHeightValue;
     juce::Label numWallsValue, wallCurvatureValue, ceilingCurvatureValue;
     juce::Label curveSkewValue, decayValue, dryWetValue;
-    juce::Label postampValue, highCutValue, lowCutValue;
+    juce::Label postampValue, highCutValue, lowCutValue, wallIrregularityValue;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> preampAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> roomWidthAttachment;
@@ -292,6 +294,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> postampAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> highCutAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lowCutAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> wallIrregularityAttachment;
 
     float animPhase = 0.0f;
 

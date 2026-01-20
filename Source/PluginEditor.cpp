@@ -116,19 +116,40 @@ void AsciiRoomVisualizer::drawRoom(juce::Graphics& g, float cx, float cy, float 
     {
         float a1 = (float)i / segs * juce::MathConstants<float>::twoPi;
         float a2 = (float)(i + 1) / segs * juce::MathConstants<float>::twoPi;
+
+        // Calculate irregularity multiplier for this wall corner
+        // Uses multiple sine waves for natural-looking variation
+        float irregMult1 = std::sin(i * 2.7f + 0.5f);  // Primary variation
+        float irregMult2 = std::sin(i * 4.3f + 1.2f) * 0.5f;  // Secondary variation
+        float irregularityFactor = 1.0f + wallIrregularity * 0.5f * (irregMult1 + irregMult2);
+
         for (int s = 0; s < subs; s++)
         {
             float t = (float)s / subs;
             float a = a1 + (a2 - a1) * t;
-            float x = std::sin(a) * hw, z = std::cos(a) * hd;
+
+            // Apply irregularity to the base radius
+            float localHw = hw * irregularityFactor;
+            float localHd = hd * irregularityFactor;
+
+            // Interpolate irregularity along the wall segment for smooth transitions
+            float nextIrregMult1 = std::sin((i + 1) * 2.7f + 0.5f);
+            float nextIrregMult2 = std::sin((i + 1) * 4.3f + 1.2f) * 0.5f;
+            float nextIrregularityFactor = 1.0f + wallIrregularity * 0.5f * (nextIrregMult1 + nextIrregMult2);
+            float blendedIrreg = irregularityFactor * (1.0f - t) + nextIrregularityFactor * t;
+
+            localHw = hw * blendedIrreg;
+            localHd = hd * blendedIrreg;
+
+            float x = std::sin(a) * localHw, z = std::cos(a) * localHd;
             float mid = (a1 + a2) * 0.5f;
             float curveAmount = applyCurveShape(t);
             float bulge = wallCurvature * 0.5f * curveAmount;
-            x += std::sin(mid) * bulge * hw;
-            z += std::cos(mid) * bulge * hd;
+            x += std::sin(mid) * bulge * localHw;
+            z += std::cos(mid) * bulge * localHd;
             floor.push_back(Point3D(x, floorY, z));
             float dome = ceilCurvature * 0.5f * h * curveAmount;
-            float dist = std::sqrt(x*x + z*z) / std::max(hw, hd);
+            float dist = std::sqrt(x*x + z*z) / std::max(localHw, localHd);
             ceil.push_back(Point3D(x, ceilY + dome * (1.0f - dist * dist), z));
         }
     }
@@ -268,6 +289,7 @@ RoomVerbAudioProcessorEditor::RoomVerbAudioProcessorEditor(RoomVerbAudioProcesso
     setupSlider(postampSlider, postampLabel, postampValue, "Output");
     setupSlider(highCutSlider, highCutLabel, highCutValue, "High Cut");
     setupSlider(lowCutSlider, lowCutLabel, lowCutValue, "Low Cut");
+    setupSlider(wallIrregularitySlider, wallIrregularityLabel, wallIrregularityValue, "Irregular");
 
     wallMaterialCombo.addItem("WOOD", 1);
     wallMaterialCombo.addItem("METAL", 2);
@@ -307,6 +329,7 @@ RoomVerbAudioProcessorEditor::RoomVerbAudioProcessorEditor(RoomVerbAudioProcesso
     postampAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "postamp", postampSlider);
     highCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "highCut", highCutSlider);
     lowCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "lowCut", lowCutSlider);
+    wallIrregularityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "wallIrregularity", wallIrregularitySlider);
 
     setSize(1300, 380);
     startTimerHz(20);
@@ -358,6 +381,7 @@ void RoomVerbAudioProcessorEditor::updateValueLabels()
     postampValue.setText(juce::String(postampSlider.getValue(), 2), juce::dontSendNotification);
     highCutValue.setText(juce::String((int)highCutSlider.getValue()), juce::dontSendNotification);
     lowCutValue.setText(juce::String((int)lowCutSlider.getValue()), juce::dontSendNotification);
+    wallIrregularityValue.setText(juce::String(wallIrregularitySlider.getValue(), 2), juce::dontSendNotification);
 }
 
 void RoomVerbAudioProcessorEditor::updateVisualizerFromParameters()
@@ -370,6 +394,7 @@ void RoomVerbAudioProcessorEditor::updateVisualizerFromParameters()
     roomVisualizer.setCeilingCurvature(static_cast<float>(ceilingCurvatureSlider.getValue()));
     roomVisualizer.setCurveShape(curveShapeCombo.getSelectedItemIndex());
     roomVisualizer.setCurveSkew(static_cast<float>(curveSkewSlider.getValue()));
+    roomVisualizer.setWallIrregularity(static_cast<float>(wallIrregularitySlider.getValue()));
 }
 
 void RoomVerbAudioProcessorEditor::timerCallback()
@@ -499,6 +524,7 @@ void RoomVerbAudioProcessorEditor::resized()
     layoutRow2(dryWetLabel, dryWetSlider, dryWetValue);
     layoutRow2(highCutLabel, highCutSlider, highCutValue);
     layoutRow2(lowCutLabel, lowCutSlider, lowCutValue);
+    layoutRow2(wallIrregularityLabel, wallIrregularitySlider, wallIrregularityValue);
 
     // Combo boxes on the same row - Material in col1, Shape in col2 (2x scale)
     // Use cy (from column 1) for both to ensure they're on the same row
