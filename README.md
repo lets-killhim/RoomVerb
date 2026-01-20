@@ -1,26 +1,37 @@
 # RoomVerb
 
-A physically-modeled room reverb audio plugin for FL Studio, Ableton Live, and other DAWs.
+A physically-modeled room reverb audio plugin with an interactive 3D room visualizer and terminal-style UI.
 
 ## Features
 
+- **3D Room Visualization**: Interactive wireframe view of your virtual room - drag to rotate
 - **Room Simulation**: Configure virtual room dimensions (width, depth, height)
-- **Wall Configuration**: Set number of walls (4-8) and wall/ceiling curvature
-- **Material Selection**: Choose from Wood, Metal, Foam, or Glass - each with accurate acoustic absorption characteristics
+- **Wall Configuration**: Set number of walls (4-8) with adjustable wall and ceiling curvature
+- **Curve Shapes**: 8 different curvature algorithms (Sine, Gaussian, Sawtooth, Wave, Catenary, Hyperbolic, Steps, Dome)
+- **Curve Skew**: Asymmetric room shapes by shifting the curvature midpoint
+- **Material Selection**: Choose from Wood, Metal, Foam, or Glass - each with accurate acoustic absorption
+- **Decay Control**: Adjust reverb tail length (0.1 - 10 seconds)
+- **Dry/Wet Mix**: Blend between dry and wet signal (0-100%)
 - **Gain Staging**: Pre and post amplification controls
 - **EQ Section**: High and low cut filters to shape the reverb tone
-- **100% Wet Output**: Designed for use on a send/return bus
+- **Terminal/TUI Style UI**: Retro terminal aesthetic with animated borders
 
 ## Supported Formats
 
-- **VST3**: Works with FL Studio, Ableton Live, Cubase, Studio One, and most modern DAWs
-- **AU (Audio Unit)**: Works with Logic Pro, GarageBand, and other Apple DAWs
+- **VST3**: Works with FL Studio, Ableton Live, Cubase, Studio One, Reaper, and most modern DAWs (Windows & macOS)
+- **AU (Audio Unit)**: Works with Logic Pro, GarageBand, and other Apple DAWs (macOS only)
 
 ## System Requirements
 
+### macOS
 - macOS 10.13 (High Sierra) or later
 - 64-bit DAW
 - Apple Silicon (M1/M2/M3) or Intel processor
+
+### Windows
+- Windows 10 or later
+- 64-bit DAW
+- x64 processor
 
 ## Installation
 
@@ -30,14 +41,27 @@ A physically-modeled room reverb audio plugin for FL Studio, Ableton Live, and o
 2. Extract the zip file
 3. Copy the plugin files to the appropriate location:
 
-**For VST3:**
+**macOS VST3:**
+```
+/Library/Audio/Plug-Ins/VST3/
+```
+or for user-only:
 ```
 ~/Library/Audio/Plug-Ins/VST3/
 ```
 
-**For AU:**
+**macOS AU:**
+```
+/Library/Audio/Plug-Ins/Components/
+```
+or for user-only:
 ```
 ~/Library/Audio/Plug-Ins/Components/
+```
+
+**Windows VST3:**
+```
+C:\Program Files\Common Files\VST3\
 ```
 
 ### DAW Setup
@@ -54,16 +78,45 @@ A physically-modeled room reverb audio plugin for FL Studio, Ableton Live, and o
 3. Click "Rescan" for VST3 or AU
 4. RoomVerb will appear in the plugin browser
 
+**Reaper:**
+1. Open Reaper
+2. Go to Options → Preferences → Plug-ins → VST
+3. Click "Re-scan"
+4. RoomVerb will appear in the FX browser
+
 ## Building from Source
 
 ### Prerequisites
 
-- macOS with Xcode Command Line Tools
+**macOS:**
+- Xcode Command Line Tools (`xcode-select --install`)
+- CMake 3.22 or later (`brew install cmake`)
+- JUCE framework
+
+**Windows:**
+- Visual Studio 2019 or later (with C++ desktop development workload)
 - CMake 3.22 or later
-- JUCE framework (cloned to ~/JUCE)
+- JUCE framework
+
+### Install JUCE
+
+Clone JUCE to the default location:
+
+**macOS/Linux:**
+```bash
+git clone https://github.com/juce-framework/JUCE.git ~/JUCE
+```
+
+**Windows:**
+```cmd
+git clone https://github.com/juce-framework/JUCE.git C:\JUCE
+```
+
+Or set the `JUCE_PATH` environment variable to your custom JUCE location.
 
 ### Build Steps
 
+**macOS/Linux:**
 ```bash
 # Clone the repository
 git clone https://github.com/yourusername/RoomVerb.git
@@ -80,9 +133,41 @@ cmake ..
 cmake --build . --config Release
 ```
 
-The built plugins will be in:
+**Windows (Command Prompt):**
+```cmd
+# Clone the repository
+git clone https://github.com/yourusername/RoomVerb.git
+cd RoomVerb
+
+# Create build directory
+mkdir build
+cd build
+
+# Configure with CMake (generates Visual Studio solution)
+cmake ..
+
+# Build the plugin
+cmake --build . --config Release
+```
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/yourusername/RoomVerb.git
+cd RoomVerb
+mkdir build
+cd build
+cmake ..
+cmake --build . --config Release
+```
+
+### Build Output
+
+**macOS:**
 - `build/RoomVerb_artefacts/Release/VST3/RoomVerb.vst3`
 - `build/RoomVerb_artefacts/Release/AU/RoomVerb.component`
+
+**Windows:**
+- `build\RoomVerb_artefacts\Release\VST3\RoomVerb.vst3`
 
 ## Parameters
 
@@ -92,13 +177,33 @@ The built plugins will be in:
 | Room Width | 1 - 50 m | 10 m | Room width in meters |
 | Room Depth | 1 - 50 m | 10 m | Room depth in meters |
 | Room Height | 1 - 20 m | 3 m | Room height in meters |
-| Num Walls | 4 - 8 | 4 | Number of walls (affects reflection density) |
-| Wall Curvature | 0.0 - 1.0 | 0.0 | Wall curvature (0=flat, 1=fully curved) |
-| Ceiling Curvature | 0.0 - 1.0 | 0.0 | Ceiling curvature |
-| Wall Material | Wood/Metal/Foam/Glass | Wood | Surface material (affects absorption) |
-| Post Amp | 0.0 - 2.0 | 1.0 | Output gain after reverb |
+| Walls | 4 - 8 | 4 | Number of walls (affects reflection density) |
+| Wall Curve | 0.0 - 1.0 | 0.0 | Wall curvature (0=flat, 1=fully curved) |
+| Ceil Curve | 0.0 - 1.0 | 0.0 | Ceiling curvature |
+| Skew | -1.0 - 1.0 | 0.0 | Asymmetric curve position |
+| Material | Wood/Metal/Foam/Glass | Wood | Surface material (affects absorption) |
+| Shape | Sine/Gaussian/Sawtooth/Wave/Catenary/Hyperbolic/Steps/Dome | Sine | Curvature algorithm |
+| Decay | 0.1 - 10.0 s | 2.0 s | Reverb tail length |
+| Dry/Wet | 0 - 100% | 50% | Mix between dry and wet signal |
+| Output | 0.0 - 2.0 | 1.0 | Output gain after reverb |
 | High Cut | 1k - 20k Hz | 20k Hz | Lowpass filter frequency |
 | Low Cut | 20 - 1000 Hz | 20 Hz | Highpass filter frequency |
+
+## Troubleshooting
+
+### Plugin not showing up in DAW
+- Make sure the plugin is in the correct directory
+- Rescan plugins in your DAW
+- On macOS, you may need to allow the plugin in System Preferences → Security & Privacy
+
+### Build errors
+- Make sure JUCE is installed in the correct location (`~/JUCE` on Mac, `C:\JUCE` on Windows)
+- Or set `JUCE_PATH` environment variable: `cmake -DJUCE_PATH=/path/to/JUCE ..`
+- Make sure you have CMake 3.22+ installed
+
+### Windows: "cmake is not recognized"
+- Install CMake from https://cmake.org/download/
+- Make sure to check "Add CMake to PATH" during installation
 
 ## License
 

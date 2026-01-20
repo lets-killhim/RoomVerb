@@ -34,9 +34,22 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Check for JUCE_PATH environment variable first (for CI builds)
 if(DEFINED ENV{JUCE_PATH})
     set(JUCE_PATH "$ENV{JUCE_PATH}")
+elseif(WIN32)
+    # Default Windows location
+    set(JUCE_PATH "C:/JUCE")
 else()
-    # Default to user's home directory
+    # Default macOS/Linux location
     set(JUCE_PATH "$ENV{HOME}/JUCE")
+endif()
+
+# Verify JUCE exists
+if(NOT EXISTS "${JUCE_PATH}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "JUCE not found at ${JUCE_PATH}\n"
+        "Please either:\n"
+        "  1. Clone JUCE to ${JUCE_PATH}: git clone https://github.com/juce-framework/JUCE.git ${JUCE_PATH}\n"
+        "  2. Set JUCE_PATH environment variable to your JUCE installation\n"
+        "  3. Pass -DJUCE_PATH=/path/to/JUCE to cmake")
 endif()
 
 # Add JUCE to our project
@@ -48,6 +61,13 @@ add_subdirectory(${JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE)
 # juce_add_plugin creates our audio plugin with all the right settings.
 # This is where we configure what kind of plugin we're making.
 
+# Determine which formats to build based on platform
+if(APPLE)
+    set(PLUGIN_FORMATS VST3 AU)
+else()
+    set(PLUGIN_FORMATS VST3)
+endif()
+
 juce_add_plugin(RoomVerb
     # Basic plugin information
     COMPANY_NAME "YourName"                    # Change this to your name/company
@@ -56,8 +76,8 @@ juce_add_plugin(RoomVerb
 
     # What formats to build
     # VST3 works in FL Studio, Ableton, and most DAWs
-    # AU (Audio Unit) is for Logic Pro and other Apple DAWs
-    FORMATS VST3 AU
+    # AU (Audio Unit) is for Logic Pro and other Apple DAWs (macOS only)
+    FORMATS ${PLUGIN_FORMATS}
 
     # Plugin type - we're making an effect (not an instrument)
     IS_SYNTH FALSE                             # This is NOT a synthesizer

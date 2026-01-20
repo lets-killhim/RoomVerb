@@ -219,6 +219,37 @@ public:
     }
 
     // ============================================
+    // SET DECAY
+    // ============================================
+    // Sets the decay time in seconds.
+    // Longer decay = higher feedback = longer reverb tail.
+    void setDecay(float decaySeconds)
+    {
+        // Convert decay time to feedback multiplier
+        // Using RT60 concept: time for reverb to decay 60dB
+        // feedback = 10^(-3 * avgDelay / decayTime)
+
+        // Clamp decay time to reasonable range
+        decaySeconds = std::max(0.1f, std::min(10.0f, decaySeconds));
+
+        // Calculate average delay time
+        float avgDelay = 0.0f;
+        for (int i = 0; i < NUM_DELAYS; ++i)
+        {
+            avgDelay += delayLines[i].getDelay() / static_cast<float>(currentSampleRate);
+        }
+        avgDelay /= NUM_DELAYS;
+
+        // Calculate decay multiplier
+        // Higher decay time = higher multiplier = longer reverb
+        decayMultiplier = std::pow(10.0f, -3.0f * avgDelay / decaySeconds);
+        decayMultiplier = std::max(0.0f, std::min(0.999f, decayMultiplier));
+
+        // Update feedback gains with new decay
+        updateMaterialFeedback();
+    }
+
+    // ============================================
     // PROCESS SAMPLE
     // ============================================
     // Process a single sample through the reverb.
@@ -357,18 +388,23 @@ private:
     // ============================================
     // UPDATE MATERIAL FEEDBACK
     // ============================================
-    // Recalculates feedback gains based on material absorption
+    // Recalculates feedback gains based on material absorption and decay
     void updateMaterialFeedback()
     {
         // Calculate damping filter coefficient from high frequency absorption
         dampingCoef = MaterialAbsorption::absorptionToFilterCoef(highFreqAbsorption);
 
         // Calculate feedback gains for each delay line
+        // Combines material absorption with decay multiplier
         // Slight variation based on position creates more natural decay
         for (int i = 0; i < NUM_DELAYS; ++i)
         {
             float variation = 1.0f - (i * 0.02f);  // Slightly different for each line
-            feedbackGains[i] = MaterialAbsorption::absorptionToFeedback(baseFeedback, currentAbsorption) * variation;
+            float materialFeedback = MaterialAbsorption::absorptionToFeedback(baseFeedback, currentAbsorption);
+            // Combine material feedback with decay multiplier
+            feedbackGains[i] = materialFeedback * decayMultiplier * variation;
+            // Clamp for stability
+            feedbackGains[i] = std::min(0.995f, feedbackGains[i]);
         }
     }
 
@@ -390,6 +426,7 @@ private:
 
     // Feedback parameters
     float baseFeedback = 0.7f;
+    float decayMultiplier = 0.85f;  // Controlled by decay parameter
     std::array<float, NUM_DELAYS> feedbackGains = {};
 
     // Material absorption values

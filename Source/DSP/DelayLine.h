@@ -75,6 +75,15 @@ public:
     }
 
     // ============================================
+    // GET DELAY
+    // ============================================
+    // Returns the current delay time in samples.
+    float getDelay() const
+    {
+        return currentDelay;
+    }
+
+    // ============================================
     // PUSH SAMPLE
     // ============================================
     // Writes a new sample into the delay line.

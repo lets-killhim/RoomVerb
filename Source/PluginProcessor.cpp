@@ -128,6 +128,54 @@ juce::AudioProcessorValueTreeState::ParameterLayout RoomVerbAudioProcessor::crea
     ));
 
     // ----------------------------------------
+    // CURVE SHAPE
+    // ----------------------------------------
+    // Controls the mathematical shape of the wall/ceiling curves
+    // More dramatic options for interesting room shapes
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"curveShape", 1},
+        "Curve Shape",
+        juce::StringArray{"Sine", "Gaussian", "Sawtooth", "Wave", "Catenary", "Hyperbolic", "Steps", "Dome"},
+        0  // Default: Sine
+    ));
+
+    // ----------------------------------------
+    // CURVE SKEW
+    // ----------------------------------------
+    // Shifts the peak of curves left or right for asymmetric rooms
+    // -1 = peak at left, 0 = centered, 1 = peak at right
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"curveSkew", 1},
+        "Curve Skew",
+        juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f),
+        0.0f  // Default: centered (symmetric)
+    ));
+
+    // ----------------------------------------
+    // DECAY TIME
+    // ----------------------------------------
+    // Controls how long the reverb tail lasts
+    // Longer decay = more sustained reverb
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"decay", 1},
+        "Decay Time",
+        juce::NormalisableRange<float>(0.1f, 10.0f, 0.01f, 0.5f),  // Skewed for better control
+        2.0f  // Default: 2 seconds
+    ));
+
+    // ----------------------------------------
+    // DRY/WET MIX
+    // ----------------------------------------
+    // 0 = fully dry (no reverb), 1 = fully wet (only reverb)
+    // Allows blending between dry and processed signal
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"dryWet", 1},
+        "Dry/Wet",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f),
+        0.5f  // Default: 50% mix
+    ));
+
+    // ----------------------------------------
     // WALL MATERIAL
     // ----------------------------------------
     // Different materials absorb and reflect sound differently.
@@ -299,6 +347,8 @@ void RoomVerbAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     float wallCurvature = *apvts.getRawParameterValue("wallCurvature");
     float ceilingCurvature = *apvts.getRawParameterValue("ceilingCurvature");
     int wallMaterial = static_cast<int>(*apvts.getRawParameterValue("wallMaterial"));
+    float decay = *apvts.getRawParameterValue("decay");
+    float dryWet = *apvts.getRawParameterValue("dryWet");
     float postamp = *apvts.getRawParameterValue("postamp");
     float highCut = *apvts.getRawParameterValue("highCut");
     float lowCut = *apvts.getRawParameterValue("lowCut");
@@ -346,6 +396,10 @@ void RoomVerbAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         lastMaterial = wallMaterial;
     }
 
+    // Update decay time (always update as it affects feedback)
+    reverbLeft.setDecay(decay);
+    reverbRight.setDecay(decay);
+
     // ----------------------------------------
     // UPDATE SMOOTHED PARAMETERS
     // ----------------------------------------
@@ -376,13 +430,16 @@ void RoomVerbAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         // ----------------------------------------
         // LEFT CHANNEL
         // ----------------------------------------
-        // Apply preamp
-        float leftInput = leftChannel[sample] * currentPreamp;
+        // Store original dry signal
+        float leftDry = leftChannel[sample];
+
+        // Apply preamp to input going to reverb
+        float leftInput = leftDry * currentPreamp;
 
         // Soft clip input to prevent reverb overload
         leftInput = SoftClipper::processSampleWithThreshold(leftInput, 0.9f);
 
-        // Process through FDN reverb (100% wet)
+        // Process through FDN reverb
         float leftWet = reverbLeft.processSample(leftInput);
 
         // Apply high cut filter (removes harsh high frequencies)
@@ -391,27 +448,34 @@ void RoomVerbAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         // Apply low cut filter (removes muddy low frequencies)
         leftWet = lowCutLeft.processSample(leftWet);
 
+        // Mix dry and wet signals based on dryWet parameter
+        // dryWet = 0: fully dry, dryWet = 1: fully wet
+        float leftMixed = leftDry * (1.0f - dryWet) + leftWet * dryWet;
+
         // Apply postamp
-        leftWet *= currentPostamp;
+        leftMixed *= currentPostamp;
 
         // Soft clip output to prevent harsh clipping
-        leftWet = SoftClipper::processSampleWithThreshold(leftWet, 0.95f);
+        leftMixed = SoftClipper::processSampleWithThreshold(leftMixed, 0.95f);
 
         // Write to output
-        leftChannel[sample] = leftWet;
+        leftChannel[sample] = leftMixed;
 
         // ----------------------------------------
         // RIGHT CHANNEL
         // ----------------------------------------
         if (rightChannel != nullptr)
         {
-            // Apply preamp
-            float rightInput = rightChannel[sample] * currentPreamp;
+            // Store original dry signal
+            float rightDry = rightChannel[sample];
+
+            // Apply preamp to input going to reverb
+            float rightInput = rightDry * currentPreamp;
 
             // Soft clip input
             rightInput = SoftClipper::processSampleWithThreshold(rightInput, 0.9f);
 
-            // Process through FDN reverb (100% wet)
+            // Process through FDN reverb
             float rightWet = reverbRight.processSample(rightInput);
 
             // Apply high cut filter
@@ -420,14 +484,17 @@ void RoomVerbAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             // Apply low cut filter
             rightWet = lowCutRight.processSample(rightWet);
 
+            // Mix dry and wet signals
+            float rightMixed = rightDry * (1.0f - dryWet) + rightWet * dryWet;
+
             // Apply postamp
-            rightWet *= currentPostamp;
+            rightMixed *= currentPostamp;
 
             // Soft clip output
-            rightWet = SoftClipper::processSampleWithThreshold(rightWet, 0.95f);
+            rightMixed = SoftClipper::processSampleWithThreshold(rightMixed, 0.95f);
 
             // Write to output
-            rightChannel[sample] = rightWet;
+            rightChannel[sample] = rightMixed;
         }
     }
 }

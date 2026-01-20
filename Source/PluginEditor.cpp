@@ -2,9 +2,6 @@
   ============================================
   ROOMVERB - TERMINAL/TUI STYLE UI
   ============================================
-
-  Mimics a terminal interface with ASCII box drawing,
-  text-based sliders, and simple wireframe graphics.
 */
 
 #include "PluginProcessor.h"
@@ -14,42 +11,28 @@
 // ASCII ROOM VISUALIZER
 // ============================================
 
-AsciiRoomVisualizer::AsciiRoomVisualizer()
-{
-    startTimerHz(30);
-}
-
-void AsciiRoomVisualizer::setRoomWidth(float w)    { roomWidth = w; }
-void AsciiRoomVisualizer::setRoomDepth(float d)    { roomDepth = d; }
-void AsciiRoomVisualizer::setRoomHeight(float h)   { roomHeight = h; }
-void AsciiRoomVisualizer::setNumWalls(int n)       { numWalls = juce::jlimit(4, 8, n); }
-void AsciiRoomVisualizer::setWallCurvature(float c){ wallCurvature = c; }
-void AsciiRoomVisualizer::setCeilingCurvature(float c) { ceilCurvature = c; }
+AsciiRoomVisualizer::AsciiRoomVisualizer() { startTimerHz(30); }
 
 void AsciiRoomVisualizer::timerCallback()
 {
     if (!isDragging)
     {
-        rotationAngle += 0.008f;
+        rotationAngle += 0.006f;
         if (rotationAngle > juce::MathConstants<float>::twoPi)
             rotationAngle -= juce::MathConstants<float>::twoPi;
     }
     repaint();
 }
 
-void AsciiRoomVisualizer::mouseDown(const juce::MouseEvent& e)
-{
-    isDragging = true;
-    lastMousePos = e.getPosition();
-}
-
+void AsciiRoomVisualizer::mouseDown(const juce::MouseEvent& e) { isDragging = true; lastMousePos = e.getPosition(); }
 void AsciiRoomVisualizer::mouseDrag(const juce::MouseEvent& e)
 {
     auto delta = e.getPosition() - lastMousePos;
     rotationAngle += delta.x * 0.01f;
-    tiltAngle = juce::jlimit(-0.8f, 0.8f, tiltAngle + delta.y * 0.01f);
+    tiltAngle = juce::jlimit(-1.2f, 0.2f, tiltAngle + delta.y * 0.01f);
     lastMousePos = e.getPosition();
 }
+void AsciiRoomVisualizer::mouseUp(const juce::MouseEvent&) { isDragging = false; }
 
 AsciiRoomVisualizer::Point3D AsciiRoomVisualizer::rotateY(Point3D p, float angle)
 {
@@ -65,8 +48,7 @@ AsciiRoomVisualizer::Point3D AsciiRoomVisualizer::rotateX(Point3D p, float angle
 
 juce::Point<float> AsciiRoomVisualizer::project(Point3D p, float cx, float cy, float scale)
 {
-    float dist = 12.0f;
-    float z = p.z + dist;
+    float dist = 10.0f, z = p.z + dist;
     if (z < 0.1f) z = 0.1f;
     float f = dist / z;
     return juce::Point<float>(cx + p.x * scale * f, cy - p.y * scale * f);
@@ -78,17 +60,38 @@ void AsciiRoomVisualizer::drawLine3D(juce::Graphics& g, Point3D p1, Point3D p2, 
     Point3D r2 = rotateX(rotateY(p2, rotationAngle), tiltAngle);
     auto s1 = project(r1, cx, cy, scale);
     auto s2 = project(r2, cx, cy, scale);
-    g.drawLine(s1.x, s1.y, s2.x, s2.y, 1.0f);
+    g.drawLine(s1.x, s1.y, s2.x, s2.y, 2.0f);
+}
+
+float AsciiRoomVisualizer::applyCurveShape(float t)
+{
+    float skewedT = t;
+    if (std::abs(curveSkew) > 0.01f)
+    {
+        if (curveSkew > 0) skewedT = std::pow(t, 1.0f + curveSkew * 2.0f);
+        else skewedT = 1.0f - std::pow(1.0f - t, 1.0f - curveSkew * 2.0f);
+    }
+    float centered = (skewedT - 0.5f) * 2.0f;
+    switch (curveShape)
+    {
+        case 0: return std::sin(skewedT * juce::MathConstants<float>::pi);
+        case 1: return std::exp(-centered * centered * 3.0f);
+        case 2: return skewedT < 0.8f ? skewedT / 0.8f : 1.0f - (skewedT - 0.8f) * 5.0f;
+        case 3: return std::abs(std::sin(skewedT * juce::MathConstants<float>::pi * 2.0f));
+        case 4: { float a = 0.5f; return 1.0f - (std::cosh(centered / a) - 1.0f) / (std::cosh(1.0f / a) - 1.0f); }
+        case 5: return 1.0f / (1.0f + std::pow(std::abs(centered) * 4.0f, 3.0f));
+        case 6: { int step = static_cast<int>(skewedT * 4); if (step >= 4) step = 3; return step < 2 ? (step + 1) / 2.0f : (4 - step) / 2.0f; }
+        case 7: { float r = 1.0f - centered * centered; return r > 0 ? std::sqrt(r) : 0.0f; }
+        default: return std::sin(skewedT * juce::MathConstants<float>::pi);
+    }
 }
 
 void AsciiRoomVisualizer::drawGrid(juce::Graphics& g, float cx, float cy, float scale)
 {
-    g.setColour(TermColors::dimText.withAlpha(0.3f));
-    float gridSize = std::max(roomWidth, roomDepth) * 0.5f;
-    float y = -roomHeight * 0.12f;
+    g.setColour(TermColors::dimText.withAlpha(0.4f));
+    float gridSize = 3.0f, y = -1.5f;
     int lines = 6;
     float spacing = gridSize / lines;
-
     for (int i = -lines; i <= lines; i++)
     {
         float pos = i * spacing;
@@ -99,73 +102,48 @@ void AsciiRoomVisualizer::drawGrid(juce::Graphics& g, float cx, float cy, float 
 
 void AsciiRoomVisualizer::drawRoom(juce::Graphics& g, float cx, float cy, float scale)
 {
-    float hw = roomWidth * 0.12f;
-    float hd = roomDepth * 0.12f;
-    float h = roomHeight * 0.25f;
-    float floorY = -h * 0.5f;
-    float ceilY = h * 0.5f;
+    float baseSize = 2.0f;
+    float hw = baseSize * (roomWidth / 25.0f + 0.5f);
+    float hd = baseSize * (roomDepth / 25.0f + 0.5f);
+    float h = baseSize * (roomHeight / 10.0f + 0.3f);
+    float floorY = -h * 0.5f, ceilY = h * 0.5f;
 
     std::vector<Point3D> floor, ceil;
     int segs = numWalls;
-    int subs = wallCurvature > 0.01f ? 3 : 1;
+    int subs = (wallCurvature > 0.01f || ceilCurvature > 0.01f) ? 8 : 1;
 
     for (int i = 0; i < segs; i++)
     {
         float a1 = (float)i / segs * juce::MathConstants<float>::twoPi;
         float a2 = (float)(i + 1) / segs * juce::MathConstants<float>::twoPi;
-
         for (int s = 0; s < subs; s++)
         {
             float t = (float)s / subs;
             float a = a1 + (a2 - a1) * t;
-            float x = std::sin(a) * hw;
-            float z = std::cos(a) * hd;
-
+            float x = std::sin(a) * hw, z = std::cos(a) * hd;
             float mid = (a1 + a2) * 0.5f;
-            float bulge = wallCurvature * 0.25f * std::sin((t - 0.5f) * juce::MathConstants<float>::pi + juce::MathConstants<float>::halfPi);
+            float curveAmount = applyCurveShape(t);
+            float bulge = wallCurvature * 0.5f * curveAmount;
             x += std::sin(mid) * bulge * hw;
             z += std::cos(mid) * bulge * hd;
-
             floor.push_back(Point3D(x, floorY, z));
-
-            float dome = ceilCurvature * 0.25f * h;
+            float dome = ceilCurvature * 0.5f * h * curveAmount;
             float dist = std::sqrt(x*x + z*z) / std::max(hw, hd);
-            float cOff = dome * (1.0f - dist * dist);
-            ceil.push_back(Point3D(x, ceilY + cOff, z));
+            ceil.push_back(Point3D(x, ceilY + dome * (1.0f - dist * dist), z));
         }
     }
 
     g.setColour(TermColors::foreground);
-
-    // Floor
-    for (size_t i = 0; i < floor.size(); i++)
-    {
-        size_t next = (i + 1) % floor.size();
-        drawLine3D(g, floor[i], floor[next], cx, cy, scale);
-    }
-
-    // Ceiling
-    for (size_t i = 0; i < ceil.size(); i++)
-    {
-        size_t next = (i + 1) % ceil.size();
-        drawLine3D(g, ceil[i], ceil[next], cx, cy, scale);
-    }
-
-    // Verticals
-    for (size_t i = 0; i < floor.size(); i += subs)
-    {
-        drawLine3D(g, floor[i], ceil[i], cx, cy, scale);
-    }
+    for (size_t i = 0; i < floor.size(); i++) { size_t next = (i + 1) % floor.size(); drawLine3D(g, floor[i], floor[next], cx, cy, scale); }
+    for (size_t i = 0; i < ceil.size(); i++) { size_t next = (i + 1) % ceil.size(); drawLine3D(g, ceil[i], ceil[next], cx, cy, scale); }
+    for (size_t i = 0; i < floor.size(); i += subs) drawLine3D(g, floor[i], ceil[i], cx, cy, scale);
 }
 
 void AsciiRoomVisualizer::paint(juce::Graphics& g)
 {
     g.fillAll(TermColors::background);
-
-    float cx = getWidth() * 0.5f;
-    float cy = getHeight() * 0.5f;
-    float scale = std::min(getWidth(), getHeight()) * 0.09f;
-
+    float cx = getWidth() * 0.5f, cy = getHeight() * 0.5f;
+    float scale = std::min(getWidth(), getHeight()) * 0.12f;
     drawGrid(g, cx, cy, scale);
     drawRoom(g, cx, cy, scale);
 }
@@ -178,7 +156,7 @@ TerminalLookAndFeel::TerminalLookAndFeel()
 {
     setColour(juce::Label::textColourId, TermColors::foreground);
     setColour(juce::ComboBox::backgroundColourId, TermColors::background);
-    setColour(juce::ComboBox::textColourId, TermColors::highlight);
+    setColour(juce::ComboBox::textColourId, TermColors::foreground);
     setColour(juce::ComboBox::outlineColourId, TermColors::foreground);
     setColour(juce::PopupMenu::backgroundColourId, TermColors::background);
     setColour(juce::PopupMenu::textColourId, TermColors::foreground);
@@ -191,39 +169,39 @@ juce::Font TerminalLookAndFeel::getMonoFont(float height)
     return juce::Font(juce::Font::getDefaultMonospacedFontName(), height, juce::Font::plain);
 }
 
-void TerminalLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
-                                            float sliderPos, float minSliderPos, float maxSliderPos,
-                                            juce::Slider::SliderStyle style, juce::Slider& slider)
+void TerminalLookAndFeel::positionComboBoxText(juce::ComboBox&, juce::Label& label)
 {
-    (void)minSliderPos;
-    (void)maxSliderPos;
-    (void)style;
-    (void)slider;
+    label.setBounds(0, 0, 0, 0);
+    label.setVisible(false);
+}
 
-    // ASCII-style slider: [████████░░░░░░░░]
+void TerminalLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
+                                            float sliderPos, float, float, juce::Slider::SliderStyle, juce::Slider&)
+{
     auto bounds = juce::Rectangle<int>(x, y, width, height);
-    int barWidth = width - 4;
-    int filledWidth = static_cast<int>((sliderPos - x) / (float)width * barWidth);
-    filledWidth = juce::jlimit(0, barWidth, filledWidth);
+    g.setFont(getMonoFont(static_cast<float>(height - 2)));
 
-    g.setColour(TermColors::foreground);
-    g.setFont(getMonoFont(static_cast<float>(height)));
-
-    // Build the slider string
     juce::String sliderStr = "[";
-    int totalChars = 16;
+    int totalChars = 10;
     int filledChars = static_cast<int>(((sliderPos - x) / (float)width) * totalChars);
     filledChars = juce::jlimit(0, totalChars, filledChars);
+    int animOffset = static_cast<int>(animPhase * 10) % 4;
 
     for (int i = 0; i < totalChars; i++)
     {
         if (i < filledChars)
-            sliderStr += juce::String::charToString(0x2588); // Full block
-        else
-            sliderStr += juce::String::charToString(0x2591); // Light shade
+        {
+            int pattern = (i + animOffset) % 4;
+            if (pattern == 0) sliderStr += juce::String::charToString(0x2588);
+            else if (pattern == 1) sliderStr += juce::String::charToString(0x2593);
+            else if (pattern == 2) sliderStr += juce::String::charToString(0x2592);
+            else sliderStr += juce::String::charToString(0x2588);
+        }
+        else sliderStr += juce::String::charToString(0x2591);
     }
     sliderStr += "]";
 
+    g.setColour(TermColors::foreground);
     g.drawText(sliderStr, bounds, juce::Justification::centred, false);
 }
 
@@ -234,63 +212,31 @@ void TerminalLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
     g.drawText(label.getText(), label.getLocalBounds(), label.getJustificationType(), true);
 }
 
-void TerminalLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
-                                        int buttonX, int buttonY, int buttonW, int buttonH,
-                                        juce::ComboBox& box)
+void TerminalLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int, juce::ComboBox& box)
 {
-    (void)isButtonDown;
-    (void)buttonX;
-    (void)buttonY;
-    (void)buttonW;
-    (void)buttonH;
-
     auto bounds = juce::Rectangle<int>(0, 0, width, height);
-
     g.setColour(TermColors::background);
     g.fillRect(bounds);
-
     g.setColour(TermColors::foreground);
-    g.drawRect(bounds, 1);
-
-    // Draw arrow
-    g.setFont(getMonoFont(static_cast<float>(height - 4)));
-    g.drawText(box.getText() + " v", bounds.reduced(4, 0), juce::Justification::centredLeft, false);
+    g.drawRect(bounds, 2);
+    g.setFont(getMonoFont(static_cast<float>(height - 8)));
+    g.drawText("[" + box.getText() + "] v", bounds.reduced(8, 0), juce::Justification::centredLeft, false);
 }
 
 void TerminalLookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
 {
     g.fillAll(TermColors::background);
     g.setColour(TermColors::foreground);
-    g.drawRect(0, 0, width, height, 1);
+    g.drawRect(0, 0, width, height, 2);
 }
 
-void TerminalLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area,
-                                             bool isSeparator, bool isActive, bool isHighlighted,
-                                             bool isTicked, bool hasSubMenu, const juce::String& text,
-                                             const juce::String& shortcutKeyText, const juce::Drawable* icon,
-                                             const juce::Colour* textColour)
+void TerminalLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool, bool, bool isHighlighted,
+                                             bool, bool, const juce::String& text, const juce::String&, const juce::Drawable*, const juce::Colour*)
 {
-    (void)isSeparator;
-    (void)isActive;
-    (void)isTicked;
-    (void)hasSubMenu;
-    (void)shortcutKeyText;
-    (void)icon;
-    (void)textColour;
-
-    if (isHighlighted)
-    {
-        g.setColour(TermColors::foreground);
-        g.fillRect(area);
-        g.setColour(TermColors::background);
-    }
-    else
-    {
-        g.setColour(TermColors::foreground);
-    }
-
-    g.setFont(getMonoFont(12.0f));
-    g.drawText(text, area.reduced(8, 0), juce::Justification::centredLeft, true);
+    if (isHighlighted) { g.setColour(TermColors::foreground); g.fillRect(area); g.setColour(TermColors::background); }
+    else g.setColour(TermColors::foreground);
+    g.setFont(getMonoFont(22.0f));
+    g.drawText(text, area.reduced(16, 0), juce::Justification::centredLeft, true);
 }
 
 // ============================================
@@ -303,31 +249,48 @@ RoomVerbAudioProcessorEditor::RoomVerbAudioProcessorEditor(RoomVerbAudioProcesso
     setLookAndFeel(&terminalLF);
 
     addAndMakeVisible(roomVisualizer);
+    addAndMakeVisible(topBanner);
+    addAndMakeVisible(leftBanner);
+    addAndMakeVisible(rightBanner);
+    addAndMakeVisible(bottomBanner);
+    addAndMakeVisible(divider1);
 
-    // Setup sliders
-    setupSlider(preampSlider, preampLabel, preampValue, "PRE");
-    setupSlider(roomWidthSlider, roomWidthLabel, roomWidthValue, "WIDTH");
-    setupSlider(roomDepthSlider, roomDepthLabel, roomDepthValue, "DEPTH");
-    setupSlider(roomHeightSlider, roomHeightLabel, roomHeightValue, "HEIGHT");
-    setupSlider(numWallsSlider, numWallsLabel, numWallsValue, "WALLS");
-    setupSlider(wallCurvatureSlider, wallCurvatureLabel, wallCurvatureValue, "W-CURVE");
-    setupSlider(ceilingCurvatureSlider, ceilingCurvatureLabel, ceilingCurvatureValue, "C-CURVE");
-    setupSlider(postampSlider, postampLabel, postampValue, "POST");
-    setupSlider(highCutSlider, highCutLabel, highCutValue, "HI-CUT");
-    setupSlider(lowCutSlider, lowCutLabel, lowCutValue, "LO-CUT");
+    setupSlider(preampSlider, preampLabel, preampValue, "Preamp");
+    setupSlider(roomWidthSlider, roomWidthLabel, roomWidthValue, "Width");
+    setupSlider(roomDepthSlider, roomDepthLabel, roomDepthValue, "Depth");
+    setupSlider(roomHeightSlider, roomHeightLabel, roomHeightValue, "Height");
+    setupSlider(numWallsSlider, numWallsLabel, numWallsValue, "Walls");
+    setupSlider(wallCurvatureSlider, wallCurvatureLabel, wallCurvatureValue, "Wall Curve");
+    setupSlider(ceilingCurvatureSlider, ceilingCurvatureLabel, ceilingCurvatureValue, "Ceil Curve");
+    setupSlider(curveSkewSlider, curveSkewLabel, curveSkewValue, "Skew");
+    setupSlider(decaySlider, decayLabel, decayValue, "Decay");
+    setupSlider(dryWetSlider, dryWetLabel, dryWetValue, "Dry/Wet");
+    setupSlider(postampSlider, postampLabel, postampValue, "Output");
+    setupSlider(highCutSlider, highCutLabel, highCutValue, "High Cut");
+    setupSlider(lowCutSlider, lowCutLabel, lowCutValue, "Low Cut");
 
-    // Material combo
     wallMaterialCombo.addItem("WOOD", 1);
     wallMaterialCombo.addItem("METAL", 2);
     wallMaterialCombo.addItem("FOAM", 3);
     wallMaterialCombo.addItem("GLASS", 4);
     addAndMakeVisible(wallMaterialCombo);
-
-    wallMaterialLabel.setText("MATERIAL:", juce::dontSendNotification);
-    wallMaterialLabel.setFont(getMonoFont(12.0f));
+    wallMaterialLabel.setText("Material:", juce::dontSendNotification);
+    wallMaterialLabel.setFont(getMonoFont(20.0f));
     addAndMakeVisible(wallMaterialLabel);
 
-    // Attachments
+    curveShapeCombo.addItem("Sine", 1);
+    curveShapeCombo.addItem("Gaussian", 2);
+    curveShapeCombo.addItem("Sawtooth", 3);
+    curveShapeCombo.addItem("Wave", 4);
+    curveShapeCombo.addItem("Catenary", 5);
+    curveShapeCombo.addItem("Hyperbolic", 6);
+    curveShapeCombo.addItem("Steps", 7);
+    curveShapeCombo.addItem("Dome", 8);
+    addAndMakeVisible(curveShapeCombo);
+    curveShapeLabel.setText("Shape:", juce::dontSendNotification);
+    curveShapeLabel.setFont(getMonoFont(20.0f));
+    addAndMakeVisible(curveShapeLabel);
+
     auto& apvts = audioProcessor.getAPVTS();
     preampAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "preamp", preampSlider);
     roomWidthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "roomWidth", roomWidthSlider);
@@ -336,13 +299,17 @@ RoomVerbAudioProcessorEditor::RoomVerbAudioProcessorEditor(RoomVerbAudioProcesso
     numWallsAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "numWalls", numWallsSlider);
     wallCurvatureAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "wallCurvature", wallCurvatureSlider);
     ceilingCurvatureAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "ceilingCurvature", ceilingCurvatureSlider);
+    curveSkewAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "curveSkew", curveSkewSlider);
+    decayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "decay", decaySlider);
+    dryWetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "dryWet", dryWetSlider);
     wallMaterialAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "wallMaterial", wallMaterialCombo);
+    curveShapeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "curveShape", curveShapeCombo);
     postampAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "postamp", postampSlider);
     highCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "highCut", highCutSlider);
     lowCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "lowCut", lowCutSlider);
 
-    setSize(650, 500);
-    startTimerHz(15);
+    setSize(1300, 380);
+    startTimerHz(20);
     updateVisualizerFromParameters();
     updateValueLabels();
 }
@@ -366,12 +333,12 @@ void RoomVerbAudioProcessorEditor::setupSlider(juce::Slider& slider, juce::Label
     addAndMakeVisible(slider);
 
     nameLabel.setText(name + ":", juce::dontSendNotification);
-    nameLabel.setFont(getMonoFont(12.0f));
+    nameLabel.setFont(getMonoFont(20.0f));
     nameLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(nameLabel);
 
     valueLabel.setText("0", juce::dontSendNotification);
-    valueLabel.setFont(getMonoFont(12.0f));
+    valueLabel.setFont(getMonoFont(20.0f));
     valueLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(valueLabel);
 }
@@ -379,15 +346,18 @@ void RoomVerbAudioProcessorEditor::setupSlider(juce::Slider& slider, juce::Label
 void RoomVerbAudioProcessorEditor::updateValueLabels()
 {
     preampValue.setText(juce::String(preampSlider.getValue(), 2), juce::dontSendNotification);
-    roomWidthValue.setText(juce::String(roomWidthSlider.getValue(), 1) + "m", juce::dontSendNotification);
-    roomDepthValue.setText(juce::String(roomDepthSlider.getValue(), 1) + "m", juce::dontSendNotification);
-    roomHeightValue.setText(juce::String(roomHeightSlider.getValue(), 1) + "m", juce::dontSendNotification);
+    roomWidthValue.setText(juce::String(roomWidthSlider.getValue(), 0), juce::dontSendNotification);
+    roomDepthValue.setText(juce::String(roomDepthSlider.getValue(), 0), juce::dontSendNotification);
+    roomHeightValue.setText(juce::String(roomHeightSlider.getValue(), 0), juce::dontSendNotification);
     numWallsValue.setText(juce::String((int)numWallsSlider.getValue()), juce::dontSendNotification);
     wallCurvatureValue.setText(juce::String(wallCurvatureSlider.getValue(), 2), juce::dontSendNotification);
     ceilingCurvatureValue.setText(juce::String(ceilingCurvatureSlider.getValue(), 2), juce::dontSendNotification);
+    curveSkewValue.setText(juce::String(curveSkewSlider.getValue(), 2), juce::dontSendNotification);
+    decayValue.setText(juce::String(decaySlider.getValue(), 1), juce::dontSendNotification);
+    dryWetValue.setText(juce::String((int)(dryWetSlider.getValue() * 100)) + "%", juce::dontSendNotification);
     postampValue.setText(juce::String(postampSlider.getValue(), 2), juce::dontSendNotification);
-    highCutValue.setText(juce::String((int)highCutSlider.getValue()) + "Hz", juce::dontSendNotification);
-    lowCutValue.setText(juce::String((int)lowCutSlider.getValue()) + "Hz", juce::dontSendNotification);
+    highCutValue.setText(juce::String((int)highCutSlider.getValue()), juce::dontSendNotification);
+    lowCutValue.setText(juce::String((int)lowCutSlider.getValue()), juce::dontSendNotification);
 }
 
 void RoomVerbAudioProcessorEditor::updateVisualizerFromParameters()
@@ -398,148 +368,142 @@ void RoomVerbAudioProcessorEditor::updateVisualizerFromParameters()
     roomVisualizer.setNumWalls(static_cast<int>(numWallsSlider.getValue()));
     roomVisualizer.setWallCurvature(static_cast<float>(wallCurvatureSlider.getValue()));
     roomVisualizer.setCeilingCurvature(static_cast<float>(ceilingCurvatureSlider.getValue()));
+    roomVisualizer.setCurveShape(curveShapeCombo.getSelectedItemIndex());
+    roomVisualizer.setCurveSkew(static_cast<float>(curveSkewSlider.getValue()));
 }
 
 void RoomVerbAudioProcessorEditor::timerCallback()
 {
+    animPhase += 0.05f;
+    if (animPhase > 100.0f) animPhase -= 100.0f;
+    terminalLF.setAnimationPhase(animPhase);
     updateVisualizerFromParameters();
     updateValueLabels();
+    repaint();
 }
 
 void RoomVerbAudioProcessorEditor::drawAsciiBox(juce::Graphics& g, juce::Rectangle<int> bounds, const juce::String& title)
 {
     g.setColour(TermColors::foreground);
-    g.setFont(getMonoFont(12.0f));
 
-    int x = bounds.getX();
-    int y = bounds.getY();
-    int w = bounds.getWidth();
-    int h = bounds.getHeight();
+    int x = bounds.getX(), y = bounds.getY(), w = bounds.getWidth(), h = bounds.getHeight();
 
-    // Top border with title
-    juce::String top = juce::String::charToString(0x250C); // ┌
+    // Draw corners with lines for perfect alignment (2x scale)
+    // Top-left corner
+    g.drawLine((float)x, (float)y + 10, (float)x, (float)y + 22, 2.0f);
+    g.drawLine((float)x, (float)y + 10, (float)x + 12, (float)y + 10, 2.0f);
+
+    // Top-right corner
+    g.drawLine((float)(x + w - 2), (float)y + 10, (float)(x + w - 2), (float)y + 22, 2.0f);
+    g.drawLine((float)(x + w - 12), (float)y + 10, (float)(x + w - 2), (float)y + 10, 2.0f);
+
+    // Bottom-left corner
+    g.drawLine((float)x, (float)(y + h - 22), (float)x, (float)(y + h - 10), 2.0f);
+    g.drawLine((float)x, (float)(y + h - 10), (float)x + 12, (float)(y + h - 10), 2.0f);
+
+    // Bottom-right corner
+    g.drawLine((float)(x + w - 2), (float)(y + h - 22), (float)(x + w - 2), (float)(y + h - 10), 2.0f);
+    g.drawLine((float)(x + w - 12), (float)(y + h - 10), (float)(x + w - 2), (float)(y + h - 10), 2.0f);
+
+    // Top line with title gap
+    g.setFont(getMonoFont(20.0f));
+    int titleWidth = 0;
     if (title.isNotEmpty())
     {
-        top += juce::String::charToString(0x2500); // ─
-        top += title;
+        titleWidth = (int)g.getCurrentFont().getStringWidth(title) + 16;
+        g.drawText(title, x + 20, y, titleWidth, 22, juce::Justification::centredLeft, false);
     }
-    int remaining = (w / 8) - top.length() - 1;
-    for (int i = 0; i < remaining; i++)
-        top += juce::String::charToString(0x2500); // ─
-    top += juce::String::charToString(0x2510); // ┐
+    g.drawLine((float)(x + 12), (float)y + 10, (float)(x + 16), (float)y + 10, 2.0f);
+    g.drawLine((float)(x + 20 + titleWidth), (float)y + 10, (float)(x + w - 12), (float)y + 10, 2.0f);
 
-    g.drawText(top, x, y, w, 14, juce::Justification::topLeft, false);
+    // Bottom line
+    g.drawLine((float)(x + 12), (float)(y + h - 10), (float)(x + w - 12), (float)(y + h - 10), 2.0f);
 
-    // Bottom border
-    juce::String bot = juce::String::charToString(0x2514); // └
-    for (int i = 0; i < (w / 8) - 2; i++)
-        bot += juce::String::charToString(0x2500); // ─
-    bot += juce::String::charToString(0x2518); // ┘
-
-    g.drawText(bot, x, y + h - 14, w, 14, juce::Justification::topLeft, false);
-
-    // Side borders
-    for (int ly = y + 14; ly < y + h - 14; ly += 14)
-    {
-        g.drawText(juce::String::charToString(0x2502), x, ly, 12, 14, juce::Justification::topLeft, false); // │
-        g.drawText(juce::String::charToString(0x2502), x + w - 12, ly, 12, 14, juce::Justification::topLeft, false);
-    }
+    // Left and right vertical lines
+    g.drawLine((float)x, (float)(y + 22), (float)x, (float)(y + h - 22), 2.0f);
+    g.drawLine((float)(x + w - 2), (float)(y + 22), (float)(x + w - 2), (float)(y + h - 22), 2.0f);
 }
 
 void RoomVerbAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(TermColors::background);
 
-    auto bounds = getLocalBounds();
+    // Layout: 2 boxes side by side, flush with animated borders (2x scale)
+    const int B = 20;  // Border (animation) width
+    const int boxH = getHeight() - B * 2;  // Full height minus borders
+    const int leftW = 440;  // 3D Room visualizer
+    const int rightW = getWidth() - B * 2 - leftW;  // Config (all controls)
 
-    // Header
-    g.setColour(TermColors::highlight);
-    g.setFont(getMonoFont(14.0f));
-    g.drawText("ROOMVERB v1.0.0 - FDN Room Reverb", bounds.removeFromTop(20), juce::Justification::centred, false);
-
-    g.setColour(TermColors::dimText);
-    juce::String headerLine;
-    for (int i = 0; i < 80; i++) headerLine += juce::String::charToString(0x2500); // ─
-    g.drawText(headerLine, 0, 18, getWidth(), 14, juce::Justification::centred, false);
-
-    // Draw boxes around sections
-    g.setColour(TermColors::foreground);
-
-    // Visualizer box
-    auto visArea = juce::Rectangle<int>(10, 35, 300, 200);
-    drawAsciiBox(g, visArea, "3D ROOM");
-
-    // Controls box
-    auto ctrlArea = juce::Rectangle<int>(320, 35, 320, 200);
-    drawAsciiBox(g, ctrlArea, "DIMENSIONS");
-
-    // Signal box
-    auto sigArea = juce::Rectangle<int>(10, 245, 630, 120);
-    drawAsciiBox(g, sigArea, "SIGNAL");
-
-    // Status bar
-    g.setColour(TermColors::dimText);
-    g.drawText(headerLine, 0, getHeight() - 35, getWidth(), 14, juce::Justification::centred, false);
-
-    g.setColour(TermColors::accent);
-    g.setFont(getMonoFont(11.0f));
-    juce::String status = "STATUS: ACTIVE | SAMPLE RATE: " + juce::String((int)audioProcessor.getSampleRate()) + " Hz | DRAG ROOM TO ROTATE";
-    g.drawText(status, 0, getHeight() - 20, getWidth(), 14, juce::Justification::centred, false);
+    // Two boxes side by side
+    drawAsciiBox(g, juce::Rectangle<int>(B, B, leftW, boxH), "3D ROOM");
+    drawAsciiBox(g, juce::Rectangle<int>(B + leftW, B, rightW, boxH), "CONFIG");
 }
 
 void RoomVerbAudioProcessorEditor::resized()
 {
-    // Visualizer
-    roomVisualizer.setBounds(20, 50, 280, 175);
+    const int B = 20;  // 2x scale
+    const int boxH = getHeight() - B * 2;
+    const int leftW = 440;  // 2x scale
+    const int rightW = getWidth() - B * 2 - leftW;
 
-    // Dimension controls (right side)
-    int ctrlX = 335;
-    int ctrlY = 52;
-    int rowH = 22;
-    int labelW = 70;
-    int sliderW = 160;
-    int valueW = 60;
+    // Animated borders - fill entire edges
+    topBanner.setBounds(0, 0, getWidth(), B);
+    bottomBanner.setBounds(0, getHeight() - B, getWidth(), B);
+    leftBanner.setBounds(0, B, B, getHeight() - B * 2);
+    rightBanner.setBounds(getWidth() - B, B, B, getHeight() - B * 2);
 
-    auto layoutRow = [&](juce::Label& lbl, juce::Slider& slider, juce::Label& val) {
-        lbl.setBounds(ctrlX, ctrlY, labelW, rowH);
-        slider.setBounds(ctrlX + labelW + 5, ctrlY, sliderW, rowH);
-        val.setBounds(ctrlX + labelW + sliderW + 10, ctrlY, valueW, rowH);
-        ctrlY += rowH + 2;
+    // Hide the divider (no longer needed)
+    divider1.setBounds(0, 0, 0, 0);
+
+    // Visualizer - fills left box (2x scale)
+    roomVisualizer.setBounds(B + 12, B + 28, leftW - 24, boxH - 56);
+
+    // Config controls - right box with 2 columns (2x scale)
+    int cx = B + leftW + 16;
+    int cy = B + 28;
+    int rowH = 36;
+    int lblW = 140;
+    int sldW = 160;
+    int valW = 76;
+
+    auto layoutRow = [&](juce::Label& lbl, juce::Slider& sld, juce::Label& val) {
+        lbl.setBounds(cx, cy, lblW, rowH);
+        sld.setBounds(cx + lblW, cy, sldW, rowH);
+        val.setBounds(cx + lblW + sldW + 4, cy, valW, rowH);
+        cy += rowH;
     };
 
+    // Column 1: Room parameters
     layoutRow(roomWidthLabel, roomWidthSlider, roomWidthValue);
     layoutRow(roomDepthLabel, roomDepthSlider, roomDepthValue);
     layoutRow(roomHeightLabel, roomHeightSlider, roomHeightValue);
     layoutRow(numWallsLabel, numWallsSlider, numWallsValue);
     layoutRow(wallCurvatureLabel, wallCurvatureSlider, wallCurvatureValue);
     layoutRow(ceilingCurvatureLabel, ceilingCurvatureSlider, ceilingCurvatureValue);
+    layoutRow(curveSkewLabel, curveSkewSlider, curveSkewValue);
 
-    // Material dropdown
-    wallMaterialLabel.setBounds(ctrlX, ctrlY, labelW, rowH);
-    wallMaterialCombo.setBounds(ctrlX + labelW + 5, ctrlY, 120, rowH);
+    // Column 2: Signal chain parameters (2x scale)
+    int cx2 = cx + lblW + sldW + valW + 24;
+    int cy2 = B + 28;
 
-    // Signal controls (bottom)
-    int sigX = 25;
-    int sigY = 262;
-    rowH = 24;
-    labelW = 65;
-    sliderW = 140;
-    valueW = 55;
-
-    auto layoutSigRow = [&](juce::Label& lbl, juce::Slider& slider, juce::Label& val) {
-        lbl.setBounds(sigX, sigY, labelW, rowH);
-        slider.setBounds(sigX + labelW + 5, sigY, sliderW, rowH);
-        val.setBounds(sigX + labelW + sliderW + 10, sigY, valueW, rowH);
-        sigY += rowH + 4;
+    auto layoutRow2 = [&](juce::Label& lbl, juce::Slider& sld, juce::Label& val) {
+        lbl.setBounds(cx2, cy2, lblW, rowH);
+        sld.setBounds(cx2 + lblW, cy2, sldW, rowH);
+        val.setBounds(cx2 + lblW + sldW + 4, cy2, valW, rowH);
+        cy2 += rowH;
     };
 
-    layoutSigRow(preampLabel, preampSlider, preampValue);
-    layoutSigRow(postampLabel, postampSlider, postampValue);
+    layoutRow2(preampLabel, preampSlider, preampValue);
+    layoutRow2(postampLabel, postampSlider, postampValue);
+    layoutRow2(decayLabel, decaySlider, decayValue);
+    layoutRow2(dryWetLabel, dryWetSlider, dryWetValue);
+    layoutRow2(highCutLabel, highCutSlider, highCutValue);
+    layoutRow2(lowCutLabel, lowCutSlider, lowCutValue);
 
-    // Second column for EQ
-    sigX = 340;
-    sigY = 262;
-
-    layoutSigRow(highCutLabel, highCutSlider, highCutValue);
-    layoutSigRow(lowCutLabel, lowCutSlider, lowCutValue);
+    // Combo boxes on the same row - Material in col1, Shape in col2 (2x scale)
+    // Use cy (from column 1) for both to ensure they're on the same row
+    wallMaterialLabel.setBounds(cx, cy, lblW, rowH);
+    wallMaterialCombo.setBounds(cx + lblW, cy, sldW + valW, rowH);
+    curveShapeLabel.setBounds(cx2, cy, lblW, rowH);
+    curveShapeCombo.setBounds(cx2 + lblW, cy, sldW + valW, rowH);
 }
